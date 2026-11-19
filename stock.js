@@ -52,8 +52,9 @@
     //    tipeo, se crea un producto aparte);
     //  • mostrar la foto de la tienda cuando el modelo todavía no tiene foto propia;
     //  • avisar si el modelo va a salir SIN foto en la tienda.
-    const URL_CATALOGO = 'https://mitiendazapas.github.io/catalogo/productos.json';
-    const BASE_CATALOGO = 'https://mitiendazapas.github.io/catalogo/';
+    // 19/11/2026: el catálogo se lee de Cloudflare (el mismo que usan las tiendas); GitHub dejó de recibirlo.
+    const URL_CATALOGO = 'https://catalogo.mitiendastock.com/productos.json';
+    const BASE_CATALOGO = 'https://catalogo.mitiendastock.com/';
     const C = { lista: null, porClave: {}, promesa: null, ok: false };
 
     // Misma idea que normalize() del sincronizador: sin tildes, minúsculas, espacios prolijos.

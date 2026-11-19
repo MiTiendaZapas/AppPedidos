@@ -16,7 +16,8 @@
 // palabras clave de cada categoría (para saber la ganancia y si es ropa).
 // ============================================================================
 const PreciosTienda = (function () {
-    const BASE = 'https://mitiendazapas.github.io/';
+    // 19/11/2026: las listas de precios se leen de la tienda en Cloudflare (la de GitHub ya no se actualiza).
+    const BASE = 'https://mitiendastock.com/laimp/';
     const ARCHIVOS = { minorista: BASE + 'precios-minorista.json', mayorista: BASE + 'precios-mayorista.json' };
     const URL_CATALOGO = 'https://mitiendastock.com/api/tienda/laimp/productos.json';
     // "Cambiar precios" del panel: sube/baja TODA la lista (en % y/o en pesos) y no está en los JSON de reglas.
