@@ -1335,20 +1335,30 @@ function fechaCortaBorrados(iso) {
 
 function detalleListaBorrada(b) {
     const r = b.resumen || {};
-    const deudores = (r.resumenClientes || []).filter(c => c.pendiente > 0);
-    const deudaHtml = deudores.length
-        ? `<p class="est-sub">Quién quedó debiendo:</p><ul class="est-top-dia">${deudores.map(c => `<li>${escaparHtml(c.nombre)} <span class="est-badge est-b-warn">${formatoPesos(c.pendiente)}</span></li>`).join('')}</ul>`
-        : '<p class="est-sub">No quedó nadie debiendo en esta tanda.</p>';
+    let deudaHtml;
+    if (Array.isArray(r.resumenClientes)) {
+        const deudores = r.resumenClientes.filter(c => c.pendiente > 0);
+        deudaHtml = deudores.length
+            ? `<p class="est-sub">Quién quedó debiendo:</p><ul class="est-top-dia">${deudores.map(c => `<li>${escaparHtml(c.nombre)} <span class="est-badge est-b-warn">${formatoPesos(c.pendiente)}</span></li>`).join('')}</ul>`
+            : '<p class="est-sub">No quedó nadie debiendo en esta tanda.</p>';
+    } else if ((r.pendiente || 0) > 0) {
+        // Tandas rescatadas de Estadísticas (de antes de este cambio): se sabe el total pendiente
+        // pero no quién debía qué línea por línea — el detalle de abajo ayuda a reconocer el pedido igual.
+        deudaHtml = `<p class="est-sub">⚠️ Quedó pendiente <strong>${formatoPesos(r.pendiente)}</strong> en total, pero no se guardó quién debía qué línea por línea.</p>`;
+    } else {
+        deudaHtml = '';
+    }
+    const notaHtml = b.nota ? `<p class="est-sub">ℹ️ ${escaparHtml(b.nota)}</p>` : '';
     const lineas = (b.pedidos || []).slice().sort((x, y) => (x.cliente || '').localeCompare(y.cliente || '') || (x.modelo || '').localeCompare(y.modelo || ''));
     const tablaHtml = `<div class="tabla-scroll"><table class="est-tabla est-tabla-chica">
-        <thead><tr><th>Cliente</th><th>Modelo</th><th>Talle</th><th>Estado</th><th>Precio</th><th>Pagado</th></tr></thead>
+        <thead><tr><th>Cliente</th><th>Modelo</th><th>Talle</th><th>Envío</th><th>Precio</th><th>Pagado</th></tr></thead>
         <tbody>${lineas.map(p => `<tr>
             <td class="est-izq">${escaparHtml(p.cliente || '')}</td><td class="est-izq">${escaparHtml(p.modelo || '')}</td><td>${escaparHtml((p.talle || '').toString())}</td>
-            <td>${p.estado === '✅' ? '✅' : (p.estado || '—')}</td>
+            <td>${escaparHtml(p.envio || '—')}</td>
             <td>${p.pago === 'Cambio' ? 'Cambio' : formatoPesos(parseFloat(p.importe) || 0)}</td>
-            <td>${p.pago === 'Cambio' ? '—' : formatoPesos(parseFloat(p.pagoMonto) || 0)}</td>
+            <td>${p.pago === 'Cambio' ? '—' : (p.pagoMonto === null || p.pagoMonto === undefined ? '<em>no se sabe</em>' : formatoPesos(parseFloat(p.pagoMonto) || 0))}</td>
         </tr>`).join('')}</tbody></table></div>`;
-    return deudaHtml + tablaHtml;
+    return notaHtml + deudaHtml + tablaHtml;
 }
 
 // ----------------------------------------------------------------------------
