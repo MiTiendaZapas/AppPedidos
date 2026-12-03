@@ -33,6 +33,7 @@
         <div class="nav-listas-separador"></div>
         <button type="button" id="btn-tab-stock" class="nav-lista-tab">📦 Stock de casa</button>
         <button type="button" id="btn-tab-estadisticas" class="nav-lista-tab">📊 Estadísticas</button>
+        <button type="button" id="btn-tab-borrados" class="nav-lista-tab">🗑️ Borrados</button>
     </nav>
 
     <div id="vista-listas" class="layout">
@@ -260,6 +261,14 @@
         </div>
     </div>
 
+    <!-- VISTA BORRADOS: historial PERMANENTE de "Borrar todo" y "Eliminar lista", con el resumen
+         congelado de esa tanda (ya no hace falta sacarle una foto a Resumen antes de borrar). -->
+    <div id="vista-borrados" class="layout layout-estadisticas" style="display:none;">
+        <div class="panel-principal" style="grid-column: 1 / -1;">
+            <div id="borrados-cuerpo"><p class="ayuda">Cargando…</p></div>
+        </div>
+    </div>
+
     <div id="vista-estadisticas" class="layout layout-estadisticas" style="display:none;">
         <div class="panel-principal" style="grid-column: 1 / -1;">
 
@@ -372,8 +381,8 @@
     <script src="firebase-config.js?v=20261016a"></script>
     <script src="pricing.js?v=20261026a"></script>
     <script src="precios-tienda.js?v=20261119a"></script>
-    <script src="store.js?v=20261102a"></script>
-    <script src="app.js?v=20261203a"></script>
+    <script src="store.js?v=20261203a"></script>
+    <script src="app.js?v=20261203b"></script>
     <script src="estadisticas.js?v=20261203a"></script>
     <script src="stock.js?v=20261119a"></script>
     <script src="stock-panel.js?v=20261106a"></script>

@@ -877,10 +877,40 @@ document.getElementById('buscador-lista').addEventListener('input', (e) => {
 // BORRAR TODO / DESHACER (compartido: se ve y se puede deshacer desde
 // CUALQUIER compu, no solo la que tocó el botón)
 // ----------------------------------------------------------------------------
-document.getElementById('btn-borrar-todo').addEventListener('click', () => {
+// Resumen de una tanda de pedidos (los que se van a borrar), igual al de la pantalla "Resumen": pares,
+// facturado, cobrado, pendiente, ganancia y quién debía qué. Se guarda CONGELADO en "🗑️ Borrados" antes de
+// borrar — así ya no hace falta sacarle una foto a Resumen a mano (lo que pidió el usuario el 3/12).
+function resumenParaListaBorrada(lista) {
+    const confirmados = lista.filter(p => p.estado === '✅');
+    const pares = confirmados.filter(p => p.pago !== 'Cambio' && !esFaltante(p)).reduce((s, p) => s + (parseInt(p.cantidad) || 0), 0);
+    let facturado = 0, recargos = 0;
+    confirmados.forEach(p => { facturado += ventaDeLinea(p); recargos += recargoDeLinea(p); });
+    const resumenClientes = resumenClientesParaCierre(confirmados);
+    const pendiente = resumenClientes.reduce((s, c) => s + c.pendiente, 0);
+    const g = resumenGanancia(confirmados);
+    return {
+        pedidosTotales: lista.length, pares, facturado, recargos,
+        cobrado: facturado + recargos - pendiente, pendiente,
+        ganancia: g.ganancia, sinCosto: g.sinCosto, resumenClientes,
+    };
+}
+
+document.getElementById('btn-borrar-todo').addEventListener('click', async () => {
     if (pedidos.length === 0) { alert("La lista ya está vacía."); return; }
-    const ok = confirm(`⚠️ ¿Estás seguro de que querés ELIMINAR TODOS los pedidos (${pedidos.length})? Tanto vos como tu socio van a poder deshacer esta acción durante unos segundos.`);
+    const ok = confirm(`⚠️ ¿Estás seguro de que querés ELIMINAR TODOS los pedidos (${pedidos.length})? Tanto vos como tu socio van a poder deshacer esta acción durante unos segundos, y el resumen de esta tanda queda guardado en "🗑️ Borrados".`);
     if (!ok) return;
+
+    const lista = listasCache[listaActivaId];
+    try {
+        await Store.guardarListaBorrada({
+            listaId: listaActivaId, listaNombre: (lista && lista.nombre) || listaActivaId, tipo: 'vaciar',
+            fecha: fechaLocalISO(new Date()), creadoEn: Date.now(),
+            pedidos: JSON.parse(JSON.stringify(pedidos)), resumen: resumenParaListaBorrada(pedidos),
+        });
+    } catch (err) {
+        console.error('No se pudo guardar el historial de "🗑️ Borrados":', err);
+        if (!confirm('No se pudo guardar el resumen en "🗑️ Borrados" (¿sin conexión?). ¿Borrar igual?')) return;
+    }
 
     // Borrar la lista YA NO archiva estadísticas solo — quedó separado a
     // propósito (ver btn-cargar-estadisticas) para que un doble click acá
@@ -1158,6 +1188,8 @@ function renderizarTabsListas() {
     btnEstadisticas.classList.toggle('activo', vistaActiva === 'estadisticas');
     const btnStock = document.getElementById('btn-tab-stock');
     if (btnStock) btnStock.classList.toggle('activo', vistaActiva === 'stock');
+    const btnBorrados = document.getElementById('btn-tab-borrados');
+    if (btnBorrados) btnBorrados.classList.toggle('activo', vistaActiva === 'borrados');
 
     // Solo la lista principal (Zapatillas) archiva estadísticas — en las
     // demás listas el botón ni se muestra.
@@ -1174,12 +1206,26 @@ function cambiarListaActiva(id) {
     mostrarVistaListas();
 }
 
-function eliminarListaConfirmar(id) {
+async function eliminarListaConfirmar(id) {
     const lista = listasCache[id];
     if (!lista) return;
     const pedidosDeEsaLista = todosPedidos.filter(p => idListaDe(p) === id);
-    const ok = confirm(`⚠️ ¿Eliminar la lista "${lista.nombre}"${pedidosDeEsaLista.length ? ` y su${pedidosDeEsaLista.length === 1 ? '' : 's'} ${pedidosDeEsaLista.length} pedido(s)` : ''}? Esto NO se puede deshacer.`);
+    const ok = confirm(`⚠️ ¿Eliminar la lista "${lista.nombre}"${pedidosDeEsaLista.length ? ` y su${pedidosDeEsaLista.length === 1 ? '' : 's'} ${pedidosDeEsaLista.length} pedido(s)` : ''}? Esto NO se puede deshacer${pedidosDeEsaLista.length ? ' (el resumen queda guardado en "🗑️ Borrados")' : ''}.`);
     if (!ok) return;
+
+    if (pedidosDeEsaLista.length > 0) {
+        try {
+            await Store.guardarListaBorrada({
+                listaId: id, listaNombre: lista.nombre, tipo: 'eliminar-lista',
+                fecha: fechaLocalISO(new Date()), creadoEn: Date.now(),
+                pedidos: JSON.parse(JSON.stringify(pedidosDeEsaLista)), resumen: resumenParaListaBorrada(pedidosDeEsaLista),
+            });
+        } catch (err) {
+            console.error('No se pudo guardar el historial de "🗑️ Borrados":', err);
+            if (!confirm('No se pudo guardar el resumen en "🗑️ Borrados" (¿sin conexión?). ¿Eliminar igual?')) return;
+        }
+    }
+
     Store.eliminarLista(id, pedidosDeEsaLista).then(() => {
         if (listaActivaId === id) cambiarListaActiva(PRINCIPAL_LISTA_ID);
     });
@@ -1191,18 +1237,23 @@ document.getElementById('btn-nueva-lista').addEventListener('click', () => {
     Store.crearLista(nombre.trim()).then(id => { if (id) cambiarListaActiva(id); });
 });
 
-function mostrarVistaListas() {
-    vistaActiva = 'listas';
-    document.getElementById('vista-listas').style.display = '';
+function ocultarTodasLasVistas() {
+    document.getElementById('vista-listas').style.display = 'none';
     document.getElementById('vista-estadisticas').style.display = 'none';
     document.getElementById('vista-stock').style.display = 'none';
+    document.getElementById('vista-borrados').style.display = 'none';
+}
+
+function mostrarVistaListas() {
+    vistaActiva = 'listas';
+    ocultarTodasLasVistas();
+    document.getElementById('vista-listas').style.display = '';
     renderizarTabsListas();
 }
 
 function mostrarVistaEstadisticas() {
     vistaActiva = 'estadisticas';
-    document.getElementById('vista-listas').style.display = 'none';
-    document.getElementById('vista-stock').style.display = 'none';
+    ocultarTodasLasVistas();
     document.getElementById('vista-estadisticas').style.display = '';
     renderizarTabsListas();
     cargarEstadisticasPro();
@@ -1210,8 +1261,7 @@ function mostrarVistaEstadisticas() {
 
 function mostrarVistaStock() {
     vistaActiva = 'stock';
-    document.getElementById('vista-listas').style.display = 'none';
-    document.getElementById('vista-estadisticas').style.display = 'none';
+    ocultarTodasLasVistas();
     document.getElementById('vista-stock').style.display = '';
     renderizarTabsListas();
     if (typeof StockCasa !== 'undefined') StockCasa.abrir();
@@ -1219,6 +1269,87 @@ function mostrarVistaStock() {
 document.getElementById('btn-tab-stock').addEventListener('click', mostrarVistaStock);
 
 document.getElementById('btn-tab-estadisticas').addEventListener('click', mostrarVistaEstadisticas);
+
+function mostrarVistaBorrados() {
+    vistaActiva = 'borrados';
+    ocultarTodasLasVistas();
+    document.getElementById('vista-borrados').style.display = '';
+    renderizarTabsListas();
+    cargarBorrados();
+}
+document.getElementById('btn-tab-borrados').addEventListener('click', mostrarVistaBorrados);
+
+// ----------------------------------------------------------------------------
+// 🗑️ BORRADOS: historial de "Borrar todo" y "Eliminar lista", con el resumen
+// de esa tanda ya congelado (ver resumenParaListaBorrada). Lectura puntual al
+// abrir la pestaña, no en vivo (igual que Estadísticas).
+// ----------------------------------------------------------------------------
+async function cargarBorrados() {
+    const cont = document.getElementById('borrados-cuerpo');
+    if (!cont) return;
+    cont.innerHTML = '<p class="ayuda">Cargando…</p>';
+    let items;
+    try {
+        items = await Store.obtenerListasBorradas(80);
+    } catch (err) {
+        console.error(err);
+        cont.innerHTML = '<p class="ayuda">⚠️ No se pudo leer el historial de borrados.</p>';
+        return;
+    }
+    cont.innerHTML = renderizarBorrados(items);
+    cont.querySelectorAll('.est-fila-click').forEach(fila => {
+        fila.addEventListener('click', () => Est.toggle(fila.dataset.toggle));
+    });
+}
+
+function renderizarBorrados(items) {
+    if (!items.length) {
+        return '<section class="est-card"><h3 class="est-h3">🗑️ Borrados</h3><p class="ayuda">Todavía no se borró ninguna lista. Cuando uses "Borrar todos los pedidos" o elimines una lista, el resumen de esa tanda va a quedar acá para siempre.</p></section>';
+    }
+    const filas = items.map(b => {
+        const r = b.resumen || {};
+        const id = 'borrado-' + b.id;
+        const tipoEtq = b.tipo === 'eliminar-lista' ? 'Lista eliminada' : 'Vaciada (Borrar todo)';
+        return `<tr class="est-fila-click" data-toggle="${id}">
+                <td>${fechaCortaBorrados(b.fecha)}</td>
+                <td class="est-izq">${escaparHtml(b.listaNombre || b.listaId || '')}</td>
+                <td>${tipoEtq}</td>
+                <td>${r.pares ?? '—'}</td>
+                <td>${formatoPesos(r.facturado || 0)}</td>
+                <td>${formatoPesos(r.cobrado || 0)}</td>
+                <td class="${(r.pendiente || 0) > 0 ? 'est-neg' : ''}">${formatoPesos(r.pendiente || 0)}</td>
+                <td class="${(r.ganancia || 0) < 0 ? 'est-neg' : 'est-pos'}">${formatoPesos(r.ganancia || 0)}</td>
+            </tr>
+            <tr id="${id}" class="est-detalle"><td colspan="8">${detalleListaBorrada(b)}</td></tr>`;
+    }).join('');
+    return `<section class="est-card"><h3 class="est-h3">🗑️ Borrados <span class="est-sub">(tocá uno para ver el resumen y el detalle de esa tanda)</span></h3>
+        <div class="tabla-scroll"><table class="est-tabla">
+            <thead><tr><th>Fecha</th><th>Lista</th><th>Qué pasó</th><th>Pares</th><th>Facturado</th><th>Cobrado</th><th>Pendiente</th><th>Ganancia</th></tr></thead>
+            <tbody>${filas}</tbody></table></div></section>`;
+}
+
+function fechaCortaBorrados(iso) {
+    const [a, m, d] = String(iso || '').split('-');
+    return a ? `${d}/${m}/${a}` : '—';
+}
+
+function detalleListaBorrada(b) {
+    const r = b.resumen || {};
+    const deudores = (r.resumenClientes || []).filter(c => c.pendiente > 0);
+    const deudaHtml = deudores.length
+        ? `<p class="est-sub">Quién quedó debiendo:</p><ul class="est-top-dia">${deudores.map(c => `<li>${escaparHtml(c.nombre)} <span class="est-badge est-b-warn">${formatoPesos(c.pendiente)}</span></li>`).join('')}</ul>`
+        : '<p class="est-sub">No quedó nadie debiendo en esta tanda.</p>';
+    const lineas = (b.pedidos || []).slice().sort((x, y) => (x.cliente || '').localeCompare(y.cliente || '') || (x.modelo || '').localeCompare(y.modelo || ''));
+    const tablaHtml = `<div class="tabla-scroll"><table class="est-tabla est-tabla-chica">
+        <thead><tr><th>Cliente</th><th>Modelo</th><th>Talle</th><th>Estado</th><th>Precio</th><th>Pagado</th></tr></thead>
+        <tbody>${lineas.map(p => `<tr>
+            <td class="est-izq">${escaparHtml(p.cliente || '')}</td><td class="est-izq">${escaparHtml(p.modelo || '')}</td><td>${escaparHtml((p.talle || '').toString())}</td>
+            <td>${p.estado === '✅' ? '✅' : (p.estado || '—')}</td>
+            <td>${p.pago === 'Cambio' ? 'Cambio' : formatoPesos(parseFloat(p.importe) || 0)}</td>
+            <td>${p.pago === 'Cambio' ? '—' : formatoPesos(parseFloat(p.pagoMonto) || 0)}</td>
+        </tr>`).join('')}</tbody></table></div>`;
+    return deudaHtml + tablaHtml;
+}
 
 // ----------------------------------------------------------------------------
 // RESUMEN / LOGÍSTICA / DEUDORES

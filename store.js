@@ -63,7 +63,7 @@ const Store = (function () {
     }
 
     // ---- helpers localStorage ------------------------------------------------
-    const LS_KEYS = { pedidos: 'ap_pedidos', clientes: 'ap_clientes', config: 'ap_config', respaldo: 'ap_respaldo_borrado', cierres: 'ap_cierres', listas: 'ap_listas', estadisticasCargadas: 'ap_estadisticas_cargadas', enviosClientes: 'ap_envios_clientes', stockCasa: 'ap_stock_casa', stockHistorial: 'ap_stock_historial', stockFotos: 'ap_stock_fotos' };
+    const LS_KEYS = { pedidos: 'ap_pedidos', clientes: 'ap_clientes', config: 'ap_config', respaldo: 'ap_respaldo_borrado', cierres: 'ap_cierres', listas: 'ap_listas', estadisticasCargadas: 'ap_estadisticas_cargadas', enviosClientes: 'ap_envios_clientes', stockCasa: 'ap_stock_casa', stockHistorial: 'ap_stock_historial', stockFotos: 'ap_stock_fotos', listasBorradas: 'ap_listas_borradas' };
 
     function lsGet(key, porDefecto) {
         try {
@@ -187,6 +187,30 @@ const Store = (function () {
             lsSet(LS_KEYS.pedidos, arr);
             emitPedidosLocal();
             return Promise.resolve();
+        }
+    }
+
+    // Historial PERMANENTE de "Borrar todo" / "Eliminar lista" (a diferencia de respaldos_borrado, que es
+    // un solo documento por lista y se pisa en cada borrado: esto queda para siempre, uno por cada vez que
+    // se borra algo, para poder verlo después en "🗑️ Borrados" aunque hayan pasado los 30s de deshacer).
+    function guardarListaBorrada(datos) {
+        if (modo === 'firebase') {
+            return db.collection('listas_borradas').add(datos).then(ref => ref.id);
+        } else {
+            const arr = lsGet(LS_KEYS.listasBorradas, []);
+            const id = 'local_' + Date.now();
+            arr.unshift({ id, ...datos });
+            lsSet(LS_KEYS.listasBorradas, arr);
+            return Promise.resolve(id);
+        }
+    }
+    function obtenerListasBorradas(limite) {
+        const n = limite || 60;
+        if (modo === 'firebase') {
+            return db.collection('listas_borradas').orderBy('creadoEn', 'desc').limit(n).get()
+                .then(snap => snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        } else {
+            return Promise.resolve(lsGet(LS_KEYS.listasBorradas, []).slice(0, n));
         }
     }
 
@@ -748,6 +772,7 @@ const Store = (function () {
         init, onEstadoConexion, getModo,
         onPedidos, addPedido, updatePedido, deletePedido, deleteAllPedidos, restorePedidos,
         onRespaldoBorrado, guardarRespaldoBorrado, borrarRespaldoBorrado,
+        guardarListaBorrada, obtenerListasBorradas,
         onClientes, setCliente, eliminarCliente, normalizarIdCliente,
         onEnviosClientes, setEnvioCliente, eliminarEnvioCliente,
         onStockCasa, guardarModeloStock, cambiarStockTalle, quitarTalleStock, registrarMovimientoStock, descontarStockDePedido, devolverStockDePedido, obtenerMetaStock, obtenerHistorialStock, guardarFotoStock, obtenerFotoStock,
