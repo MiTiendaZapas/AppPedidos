@@ -101,6 +101,7 @@
             modelos, corregido: !!c.corregido, nota: c.correccionNota || '',
             cobrado: typeof c.cobrado === 'number' ? c.cobrado : null,
             pendiente: typeof c.pendiente === 'number' ? c.pendiente : null,
+            resumenClientes: Array.isArray(c.resumenClientes) ? c.resumenClientes : null,
         };
     }
 
@@ -481,7 +482,7 @@
                 <ol class="est-top-dia">${top.map(m => `<li>${esc(m.nombre)} <span class="est-badge est-b-neutro">×${m.n}</span></li>`).join('')}</ol>`;
         }
         const ls = c.lineas.slice().sort((a, b) => (a.cliente || '').localeCompare(b.cliente || '') || (a.modelo || '').localeCompare(b.modelo || ''));
-        return `<div class="tabla-scroll"><table class="est-tabla est-tabla-chica">
+        return `${htmlPendienteDeCierre(c)}<div class="tabla-scroll"><table class="est-tabla est-tabla-chica">
             <thead><tr><th>Cliente</th><th>Modelo</th><th>Talle</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Ganancia</th><th>Envío</th></tr></thead>
             <tbody>${ls.map(l => `<tr>
                 <td class="est-izq">${esc(l.cliente)}</td><td class="est-izq">${esc(l.modelo)}</td><td>${esc(l.talle)}</td><td class="est-izq">${esc(l.categoria)}</td>
@@ -489,6 +490,19 @@
                 <td>${l.cambio ? '—' : (l.costoUnit === null || l.costoUnit === undefined ? '—' : pesos(num(l.costoUnit) * (num(l.cantidad) || 1)))}</td>
                 <td class="${l.ganancia === null ? '' : (l.ganancia < 0 ? 'est-neg' : 'est-pos')}">${l.ganancia === null || l.ganancia === undefined ? '—' : pesos(l.ganancia)}</td>
                 <td>${esc(l.envio || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+    }
+
+    // Quién debía qué al momento de este cierre — así nunca más hace falta sacarle una foto a "Resumen"
+    // antes de "Borrar todo". Los cierres de antes de este cambio (28/11) no tienen el detalle por cliente
+    // guardado, así que se avisa y se muestra solo el total que ya se guardaba.
+    function htmlPendienteDeCierre(c) {
+        if (typeof c.pendiente !== 'number' || c.pendiente <= 0) return '';
+        if (!c.resumenClientes) {
+            return `<p class="est-sub">⚠️ Pendiente de cobro ese día: <strong>${pesos(c.pendiente)}</strong> (cierre de antes del detalle por cliente: no se guardó quién debía qué).</p>`;
+        }
+        const deudores = c.resumenClientes.filter(x => x.pendiente > 0);
+        return `<p class="est-sub">Pendiente de cobro ese día: <strong>${pesos(c.pendiente)}</strong></p>
+            <ul class="est-top-dia">${deudores.map(x => `<li>${esc(x.nombre)} <span class="est-badge est-b-warn">${pesos(x.pendiente)}</span></li>`).join('')}</ul>`;
     }
 
     function htmlControl(cierres, alertasPorId) {

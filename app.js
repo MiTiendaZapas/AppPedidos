@@ -932,8 +932,8 @@ async function registrarEstadisticasDeLista(lista) {
     // número se puede auditar hasta el pedido que lo originó.
     const g = resumenGanancia(confirmados);
     const lineas = confirmados.map(lineaParaCierre);
-    const deudaClientes = calcularDeudaClientes(confirmados);
-    const pendiente = Object.values(deudaClientes).reduce((s, c) => s + Math.max(c.total - c.pagado, 0), 0);
+    const resumenClientes = resumenClientesParaCierre(confirmados);
+    const pendiente = resumenClientes.reduce((s, c) => s + c.pendiente, 0);
 
     await Store.registrarCierre({
         mes: idMes(ahora),
@@ -947,6 +947,7 @@ async function registrarEstadisticasDeLista(lista) {
         recargosCambio,
         cobrado: facturacion + recargosCambio - pendiente,
         pendiente,
+        resumenClientes,   // quién debía qué en ese momento (ver resumenClientesParaCierre)
         lineas,
         version: 3,
     });
@@ -980,7 +981,17 @@ function lineaParaCierre(p) {
         envio: p.envio || '',
         pago: p.pago || '',
         cambio: esCambio,
+        pagoMonto: parseFloat(p.pagoMonto) || 0,   // para poder reconstruir después quién había pagado y quién no
     };
+}
+
+// Quién debía qué en el momento del cierre (lo mismo que mostraba "Resumen" esa tarde), congelado para
+// siempre: antes, al "Borrar todo", esto se perdía si no se sacaba una foto a mano. Ver detalleCierre()
+// en estadisticas.js.
+function resumenClientesParaCierre(confirmados) {
+    return Object.values(calcularDeudaClientes(confirmados))
+        .map(c => ({ nombre: c.nombre, total: c.total, pagado: c.pagado, pendiente: Math.max(c.total - c.pagado, 0) }))
+        .sort((a, b) => b.pendiente - a.pendiente || b.total - a.total);
 }
 
 // Revisión previa al cierre: lo que se va a archivar + todo lo que huela mal
