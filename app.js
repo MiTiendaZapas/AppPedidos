@@ -1284,6 +1284,8 @@ document.getElementById('btn-tab-borrados').addEventListener('click', mostrarVis
 // de esa tanda ya congelado (ver resumenParaListaBorrada). Lectura puntual al
 // abrir la pestaña, no en vivo (igual que Estadísticas).
 // ----------------------------------------------------------------------------
+let ultimosBorrados = [];   // lo que trajo la última lectura (ver cargarBorrados), para "📷 Descargar foto de la última"
+
 async function cargarBorrados() {
     const cont = document.getElementById('borrados-cuerpo');
     if (!cont) return;
@@ -1296,6 +1298,7 @@ async function cargarBorrados() {
         cont.innerHTML = '<p class="ayuda">⚠️ No se pudo leer el historial de borrados.</p>';
         return;
     }
+    ultimosBorrados = items;
     cont.innerHTML = renderizarBorrados(items);
     cont.querySelectorAll('.est-fila-click').forEach(fila => {
         fila.addEventListener('click', () => Est.toggle(fila.dataset.toggle));
@@ -1306,6 +1309,8 @@ function renderizarBorrados(items) {
     if (!items.length) {
         return '<section class="est-card"><h3 class="est-h3">🗑️ Borrados</h3><p class="ayuda">Todavía no se borró ninguna lista. Cuando uses "Borrar todos los pedidos" o elimines una lista, el resumen de esa tanda va a quedar acá para siempre.</p></section>';
     }
+    const cabecera = `<h3 class="est-h3">🗑️ Borrados <span class="est-sub">(tocá uno para ver el resumen y el detalle de esa tanda)</span></h3>
+        <button type="button" class="btn btn-outline" style="margin-bottom:10px;" onclick="descargarFotoUltimoBorrado()">📷 Descargar foto de la última</button>`;
     const filas = items.map(b => {
         const r = b.resumen || {};
         const id = 'borrado-' + b.id;
@@ -1322,10 +1327,89 @@ function renderizarBorrados(items) {
             </tr>
             <tr id="${id}" class="est-detalle"><td colspan="8">${detalleListaBorrada(b)}</td></tr>`;
     }).join('');
-    return `<section class="est-card"><h3 class="est-h3">🗑️ Borrados <span class="est-sub">(tocá uno para ver el resumen y el detalle de esa tanda)</span></h3>
+    return `<section class="est-card">${cabecera}
         <div class="tabla-scroll"><table class="est-tabla">
             <thead><tr><th>Fecha</th><th>Lista</th><th>Qué pasó</th><th>Pares</th><th>Facturado</th><th>Cobrado</th><th>Pendiente</th><th>Ganancia</th></tr></thead>
             <tbody>${filas}</tbody></table></div></section>`;
+}
+
+// Arma una tarjeta prolija (aparte de la tabla colapsable de la pantalla) con el resumen y el detalle de
+// la tanda más reciente, y la descarga como imagen — para guardarla o mandársela a alguien sin tener que
+// entrar a la app. Usa el mismo html2canvas que ya usa "📷 Descargar imagen" en la lista de pedidos.
+function htmlFotoListaBorrada(b) {
+    const r = b.resumen || {};
+    const tipoEtq = b.tipo === 'eliminar-lista' ? 'Lista eliminada' : 'Vaciada (Borrar todo)';
+    const fila = (etq, valor, color) => `<tr><td style="padding:6px 10px;border:1px solid #ddd;">${etq}</td>
+        <td style="padding:6px 10px;border:1px solid #ddd;text-align:right;font-weight:700;${color ? `color:${color};` : ''}">${valor}</td></tr>`;
+    let deudaHtml = '';
+    if (Array.isArray(r.resumenClientes)) {
+        const deudores = r.resumenClientes.filter(c => c.pendiente > 0);
+        if (deudores.length) {
+            deudaHtml = `<p style="font-weight:700;margin:16px 0 4px;font-size:13px;">Quién quedó debiendo:</p>
+                <ul style="margin:0 0 16px;padding-left:18px;font-size:13px;">${deudores.map(c => `<li>${escaparHtml(c.nombre)} — ${formatoPesos(c.pendiente)}</li>`).join('')}</ul>`;
+        }
+    } else if ((r.pendiente || 0) > 0) {
+        deudaHtml = `<p style="margin:16px 0;font-size:13px;color:#b45309;">⚠️ Quedó pendiente ${formatoPesos(r.pendiente)} en total, pero no se guardó quién debía qué línea por línea.</p>`;
+    }
+    const lineas = (b.pedidos || []).slice().sort((x, y) => (x.cliente || '').localeCompare(y.cliente || '') || (x.modelo || '').localeCompare(y.modelo || ''));
+    const filaLinea = p => `<tr>
+        <td style="padding:5px 8px;border:1px solid #ddd;">${escaparHtml(p.cliente || '')}</td>
+        <td style="padding:5px 8px;border:1px solid #ddd;">${escaparHtml(p.modelo || '')}</td>
+        <td style="padding:5px 8px;border:1px solid #ddd;text-align:center;">${escaparHtml((p.talle || '').toString())}</td>
+        <td style="padding:5px 8px;border:1px solid #ddd;text-align:right;">${p.pago === 'Cambio' ? 'Cambio' : formatoPesos(parseFloat(p.importe) || 0)}</td>
+        <td style="padding:5px 8px;border:1px solid #ddd;text-align:right;">${p.pago === 'Cambio' ? '—' : (p.pagoMonto === null || p.pagoMonto === undefined ? 'no se sabe' : formatoPesos(parseFloat(p.pagoMonto) || 0))}</td>
+    </tr>`;
+    return `
+        <h2 style="margin:0 0 2px;font-size:19px;">🗑️ ${escaparHtml(b.listaNombre || b.listaId || '')} — ${fechaCortaBorrados(b.fecha)}</h2>
+        <p style="margin:0 0 16px;font-size:12.5px;color:#666;">${tipoEtq}${b.nota ? ' · ' + escaparHtml(b.nota) : ''}</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            ${fila('Pares', r.pares ?? '—')}
+            ${fila('Facturado', formatoPesos(r.facturado || 0))}
+            ${fila('Cobrado', formatoPesos(r.cobrado || 0))}
+            ${fila('Pendiente', formatoPesos(r.pendiente || 0), (r.pendiente || 0) > 0 ? '#b91c1c' : null)}
+            ${fila('Ganancia', formatoPesos(r.ganancia || 0), (r.ganancia || 0) < 0 ? '#b91c1c' : '#15803d')}
+        </table>
+        ${deudaHtml}
+        <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;">
+            <thead><tr style="background:#f3f3f3;">
+                <th style="padding:6px 8px;border:1px solid #ddd;text-align:left;">Cliente</th>
+                <th style="padding:6px 8px;border:1px solid #ddd;text-align:left;">Modelo</th>
+                <th style="padding:6px 8px;border:1px solid #ddd;">Talle</th>
+                <th style="padding:6px 8px;border:1px solid #ddd;">Precio</th>
+                <th style="padding:6px 8px;border:1px solid #ddd;">Pagado</th>
+            </tr></thead>
+            <tbody>${lineas.map(filaLinea).join('')}</tbody>
+        </table>`;
+}
+
+function descargarFotoUltimoBorrado() {
+    if (!ultimosBorrados.length) { alert('No hay ninguna lista borrada para descargar.'); return; }
+    const b = ultimosBorrados[0];
+    const boton = document.querySelector('[onclick="descargarFotoUltimoBorrado()"]');
+    if (boton) { boton.disabled = true; boton.textContent = 'Generando…'; }
+
+    const tarjeta = document.createElement('div');
+    tarjeta.style.cssText = 'position:fixed; left:-9999px; top:0; width:640px; background:#fff; color:#111; padding:24px; font-family:system-ui,-apple-system,sans-serif;';
+    tarjeta.innerHTML = htmlFotoListaBorrada(b);
+    document.body.appendChild(tarjeta);
+
+    const terminar = () => { if (boton) { boton.disabled = false; boton.textContent = '📷 Descargar foto de la última'; } };
+    // Dos frames de margen para que el navegador termine de pintar la tarjeta antes de capturarla.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        html2canvas(tarjeta, { backgroundColor: '#ffffff', scale: 2 }).then(canvas => {
+            tarjeta.remove();
+            const enlace = document.createElement('a');
+            enlace.download = `Borrado_${b.fecha || 'lista'}.png`;
+            enlace.href = canvas.toDataURL('image/png');
+            enlace.click();
+            terminar();
+        }).catch(err => {
+            tarjeta.remove();
+            console.error(err);
+            alert('No se pudo generar la foto.');
+            terminar();
+        });
+    }));
 }
 
 function fechaCortaBorrados(iso) {
